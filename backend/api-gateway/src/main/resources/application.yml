@@ -1,0 +1,106 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 10s
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 20
+                redis-rate-limiter.burstCapacity: 40
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@clientIpKeyResolver}"
+          # Order matters: more specific paths come first.
+          routes:
+            - id: auth-service
+              uri: lb://auth-service
+              predicates:
+                - Path=/api/auth/**
+
+            # Payments for one resident live under the resident path but belong to Payment Service.
+            # Must precede resident-service.
+            - id: resident-payments
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/residents/*/payments/**,/api/residents/*/payments
+
+            - id: resident-service
+              uri: lb://resident-service
+              predicates:
+                - Path=/api/residents/**
+
+            - id: room-service
+              uri: lb://room-service
+              predicates:
+                - Path=/api/rooms/**,/api/beds/**
+
+            - id: attendance-service
+              uri: lb://attendance-service
+              predicates:
+                - Path=/api/attendance/**
+
+            - id: payment-service
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/invoices/**,/api/payments/**
+
+            - id: housekeeping-service
+              uri: lb://housekeeping-service
+              predicates:
+                - Path=/api/cleaning-tasks/**
+
+            - id: workorder-service
+              uri: lb://workorder-service
+              predicates:
+                - Path=/api/work-orders/**
+
+            - id: staff-service
+              uri: lb://staff-service
+              predicates:
+                - Path=/api/staff/**
+
+            - id: notification-service
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/notifications/**
+
+gateway:
+  security:
+    jwt:
+      # Required. Path to the Auth Service's RSA public key (PEM). Startup fails if unset.
+      # Example: file:/run/secrets/jwt-public.pem
+      public-key-location: ${JWT_PUBLIC_KEY_LOCATION}
+      issuer: ${JWT_ISSUER:pg-management-auth}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USERNAME:eureka}:${EUREKA_PASSWORD:eureka-dev-only}@${EUREKA_HOST:localhost}:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+      group:
+        # Liveness: the process is up. Docker health checks use this, so a Redis outage
+        # does not restart the gateway. Readiness (the default health) includes Redis.
+        liveness:
+          include: ping

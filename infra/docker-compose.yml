@@ -1,0 +1,91 @@
+# MongoDB replica set and schema bootstrap, Redis (Phase 3), and Kafka (Phase 7).
+# MailHog, the Eureka server, the gateway, the services and Angular are added in later phases.
+#
+# Multi-document transactions (used by the outbox and the saga) require a replica set,
+# so MongoDB runs as a single-node replica set "rs0".
+
+name: pg-management
+
+services:
+  mongo:
+    image: mongodb/mongodb-community-server:7.0.14-ubuntu2204
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  # One-shot job: initiates the replica set, waits for a primary, then applies the schema.
+  mongo-init:
+    image: mongodb/mongodb-community-server:7.0.14-ubuntu2204
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./mongo/scripts:/scripts:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        mongosh --host mongo:27017 --quiet --eval "
+          try { rs.status() } catch (e) {
+            rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] })
+          }" &&
+        until [ "$$(mongosh --host mongo:27017 --quiet --eval 'db.hello().isWritablePrimary')" = "true" ]; do
+          echo "waiting for primary..."; sleep 2;
+        done &&
+        mongosh --host mongo:27017 --quiet /scripts/init-schema.js
+    restart: "no"
+
+  # Event broker (KRaft, single node, no ZooKeeper). Topics are declared by the services at startup.
+  kafka:
+    image: apache/kafka:3.9.1
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+    restart: unless-stopped
+
+  # Rate limiting state for the API Gateway.
+  redis:
+    image: redis:7.2-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Development mail catcher: SMTP on 1025, web inbox on http://localhost:8025. Nothing leaves the machine.
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

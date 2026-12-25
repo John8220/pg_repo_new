@@ -1,0 +1,34 @@
+server:
+  port: ${SERVER_PORT:8761}
+
+spring:
+  application:
+    name: eureka-server
+  # Dashboard and registry credentials. Override in every real environment:
+  #   EUREKA_USERNAME, EUREKA_PASSWORD
+  # The development default below is intentionally weak and must never reach a shared environment.
+  security:
+    user:
+      name: ${EUREKA_USERNAME:eureka}
+      password: ${EUREKA_PASSWORD:eureka-dev-only}
+
+eureka:
+  instance:
+    hostname: ${EUREKA_HOSTNAME:localhost}
+  client:
+    # The registry does not register with itself and does not fetch its own registry.
+    register-with-eureka: false
+    fetch-registry: false
+  server:
+    # Keeps instances during network partitions instead of evicting them en masse.
+    enable-self-preservation: true
+    eviction-interval-timer-in-ms: 5000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized

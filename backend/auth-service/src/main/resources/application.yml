@@ -1,0 +1,43 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: auth-service
+  data:
+    mongodb:
+      # Replica set required: login writes and refresh rotation use transactions and version checks.
+      uri: ${AUTH_MONGO_URI:mongodb://localhost:27017/auth_db?replicaSet=rs0&directConnection=true}
+
+auth:
+  jwt:
+    issuer: ${JWT_ISSUER:pg-management-auth}
+    # Required. Startup fails if unset. Private key is PKCS#8 PEM, held by this service only.
+    private-key-location: ${JWT_PRIVATE_KEY_LOCATION}
+    # Required. Must match the private key. The gateway uses the same file.
+    public-key-location: ${JWT_PUBLIC_KEY_LOCATION}
+  access-token-ttl: ${ACCESS_TOKEN_TTL:15m}
+  refresh-token-ttl: ${REFRESH_TOKEN_TTL:7d}
+  bootstrap:
+    # Creates the first ADMIN only when no users exist. Leave blank after the first run.
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    admin-password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USERNAME:eureka}:${EUREKA_PASSWORD:eureka-dev-only}@${EUREKA_HOST:localhost}:8761/eureka/
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: ping
