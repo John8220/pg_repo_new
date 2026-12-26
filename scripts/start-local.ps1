@@ -11,6 +11,15 @@ $mvn = if ($env:PG_MVN) { $env:PG_MVN } elseif (Get-Command mvn -ErrorAction Sil
 if (-not (Test-Path "$env:JAVA_HOME\bin\java.exe")) { $env:JAVA_HOME = "C:\Program Files\Java\jdk-17" }
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 
+# Secrets come from infra/.env (git-ignored), never from this file.
+$dotenv = @{}
+$envFile = Join-Path $root "infra\.env"
+if (-not (Test-Path $envFile)) { throw "infra\.env is missing. Copy infra\.env.example and fill in the values." }
+Get-Content $envFile | ForEach-Object { if ($_ -match '^\s*([A-Z_]+)=(.*)$') { $dotenv[$matches[1]] = $matches[2] } }
+foreach ($required in "EUREKA_PASSWORD", "BOOTSTRAP_ADMIN_EMAIL", "BOOTSTRAP_ADMIN_PASSWORD") {
+  if (-not $dotenv[$required]) { throw "$required is not set in infra\.env." }
+}
+
 $keys = "file:" + ((Join-Path $root "infra\secrets\jwt") -replace '\\', '/')
 $common = @{
   JWT_ISSUER = "pg-management-auth"
@@ -18,13 +27,13 @@ $common = @{
   KAFKA_BOOTSTRAP_SERVERS = "localhost:9092"
   EUREKA_HOST = "localhost"
   EUREKA_USERNAME = "eureka"
-  EUREKA_PASSWORD = "eureka-dev-only"
+  EUREKA_PASSWORD = $dotenv["EUREKA_PASSWORD"]
   REDIS_HOST = "localhost"
   EUREKA_INSTANCE_PREFER_IP_ADDRESS = "true"
   EUREKA_INSTANCE_IP_ADDRESS = "127.0.0.1"
 }
 $services = @(
-  @{ dir = "auth-service";          port = 8081; db = "auth_db";          mongoVar = "AUTH_MONGO_URI";          extra = @{ JWT_PRIVATE_KEY_LOCATION = "$keys/private.pem"; BOOTSTRAP_ADMIN_EMAIL = "admin@pg.local"; BOOTSTRAP_ADMIN_PASSWORD = "DevAdmin-2026-pg" } },
+  @{ dir = "auth-service";          port = 8081; db = "auth_db";          mongoVar = "AUTH_MONGO_URI";          extra = @{ JWT_PRIVATE_KEY_LOCATION = "$keys/private.pem"; BOOTSTRAP_ADMIN_EMAIL = $dotenv["BOOTSTRAP_ADMIN_EMAIL"]; BOOTSTRAP_ADMIN_PASSWORD = $dotenv["BOOTSTRAP_ADMIN_PASSWORD"] } },
   @{ dir = "resident-service";      port = 8082; db = "resident_db";      mongoVar = "RESIDENT_MONGO_URI";      extra = @{} },
   @{ dir = "room-service";          port = 8083; db = "room_db";          mongoVar = "ROOM_MONGO_URI";          extra = @{} },
   @{ dir = "attendance-service";    port = 8084; db = "attendance_db";    mongoVar = "ATTENDANCE_MONGO_URI";    extra = @{} },

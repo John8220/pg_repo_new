@@ -101,7 +101,7 @@ services:
     environment:
       SERVER_PORT: 8761
       EUREKA_USERNAME: ${EUREKA_USERNAME:-eureka}
-      EUREKA_PASSWORD: ${EUREKA_PASSWORD:-eureka-dev-only}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8761/actuator/health"]
       interval: 10s
@@ -121,7 +121,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       REDIS_HOST: redis
       REDIS_PORT: 6379
     depends_on:
@@ -148,7 +148,7 @@ services:
     environment:
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       AUTH_MONGO_URI: "mongodb://mongo:27017/auth_db?replicaSet=rs0&directConnection=true"
       JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
       JWT_PRIVATE_KEY_LOCATION: "file:/run/secrets/jwt/private.pem"
@@ -181,7 +181,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       RESIDENT_MONGO_URI: "mongodb://mongo:27017/resident_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -212,7 +212,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       ROOM_MONGO_URI: "mongodb://mongo:27017/room_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -243,7 +243,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       ATTENDANCE_MONGO_URI: "mongodb://mongo:27017/attendance_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -274,7 +274,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       PAYMENT_MONGO_URI: "mongodb://mongo:27017/payment_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -305,7 +305,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       HOUSEKEEPING_MONGO_URI: "mongodb://mongo:27017/housekeeping_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -336,7 +336,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       WORKORDER_MONGO_URI: "mongodb://mongo:27017/workorder_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -367,7 +367,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       STAFF_MONGO_URI: "mongodb://mongo:27017/staff_db?replicaSet=rs0&directConnection=true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
@@ -398,7 +398,7 @@ services:
       JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
       EUREKA_HOST: eureka-server
       EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:?set EUREKA_PASSWORD in infra/.env}"
       NOTIFICATION_MONGO_URI: "mongodb://mongo:27017/notification_db?replicaSet=rs0&directConnection=true"
       MAIL_HOST: mailhog
       MAIL_PORT: 1025

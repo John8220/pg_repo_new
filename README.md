@@ -57,7 +57,7 @@ docs/
    ```
    docker compose -f infra/docker-compose.yml up -d --build
    ```
-5. Check the services: Eureka at http://localhost:8761 (user `eureka`, password `eureka-dev-only` unless you set `EUREKA_PASSWORD`), the gateway at http://localhost:8080, and MailHog at http://localhost:8025.
+5. Check the services: Eureka at http://localhost:8761 (user `eureka`, password from `EUREKA_PASSWORD` in `infra/.env`), the gateway at http://localhost:8080, and MailHog at http://localhost:8025.
 
 Each service has a Dockerfile in its own folder. The build context is `backend/`, and the image is built with Maven and run on a JRE 17 base as a non-root user. Each container has a health check, and the services start in order: MongoDB, the schema job, Kafka, Eureka, then the services.
 
