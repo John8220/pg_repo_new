@@ -21,9 +21,12 @@ public final class ResidentDtos {
 
     private static final String PHONE = "^[+0-9 ()-]{6,20}$";
 
+    /** Names: letters, numbers and common punctuation, with at least two letters. */
+    static final String NAME_PATTERN = "(?=(?:.*\\p{L}){2})[\\p{L}\\p{N}][\\p{L}\\p{N} .,'()/&-]*";
+
     public record RegisterRequest(
-            @NotBlank @Size(max = 60) String firstName,
-            @NotBlank @Size(max = 60) String lastName,
+            @NotBlank @Size(max = 60) @Pattern(regexp = NAME_PATTERN, message = "use letters, numbers and . , \' ( ) / & - only, with at least two letters") String firstName,
+            @NotBlank @Size(max = 60) @Pattern(regexp = NAME_PATTERN, message = "use letters, numbers and . , \' ( ) / & - only, with at least two letters") String lastName,
             @NotBlank @Pattern(regexp = PHONE, message = "must be a phone number") String phone,
             @Email @Size(max = 120) String email,
             @NotNull IdProofType idProofType,
@@ -38,8 +41,8 @@ public final class ResidentDtos {
 
     /** Profile edits. The ID proof is fixed at registration and can't be changed here. */
     public record UpdateRequest(
-            @NotBlank @Size(max = 60) String firstName,
-            @NotBlank @Size(max = 60) String lastName,
+            @NotBlank @Size(max = 60) @Pattern(regexp = NAME_PATTERN, message = "use letters, numbers and . , \' ( ) / & - only, with at least two letters") String firstName,
+            @NotBlank @Size(max = 60) @Pattern(regexp = NAME_PATTERN, message = "use letters, numbers and . , \' ( ) / & - only, with at least two letters") String lastName,
             @NotBlank @Pattern(regexp = PHONE, message = "must be a phone number") String phone,
             @Email @Size(max = 120) String email,
             @Size(max = 120) String emergencyContactName,

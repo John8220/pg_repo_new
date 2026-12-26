@@ -189,7 +189,7 @@ ensureCollection("payment_db", "payments",
   schema(["invoiceId", "residentId", "amountMinor", "method", "receiptNo", "idempotencyKey", "receivedAt"], {
     invoiceId: ID_STRING,
     residentId: ID_STRING,
-    amountMinor: { bsonType: ["int", "long"], exclusiveMinimum: 0 },
+    amountMinor: { bsonType: ["int", "long"], minimum: 1 },
     method: STATUS(["CASH", "UPI", "CARD", "BANK_TRANSFER", "CHEQUE"]),
     receiptNo: ID_STRING,
     idempotencyKey: ID_STRING,

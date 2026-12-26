@@ -43,7 +43,7 @@ public class WorkOrderService {
                          Map<String, Long> byCategory, double averageHoursToComplete) {
     }
 
-    private static final DateTimeFormatter DAY = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     private final WorkOrderRepository orders;
     private final OutboxWriter outbox;

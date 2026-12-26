@@ -1,10 +1,16 @@
-# MongoDB replica set and schema bootstrap, Redis (Phase 3), and Kafka (Phase 7).
-# MailHog, the Eureka server, the gateway, the services and Angular are added in later phases.
+# Full local stack. Start it with:  docker compose -f infra/docker-compose.yml up -d --build
 #
-# Multi-document transactions (used by the outbox and the saga) require a replica set,
-# so MongoDB runs as a single-node replica set "rs0".
+# Requires:
+#  - infra/secrets/jwt/private.pem and public.pem (RSA key pair, see README). Never committed.
+#  - Docker Desktop running.
+#
+# Multi-document transactions (outbox, saga) need a replica set, so MongoDB runs as single-node "rs0".
+# Kafka has two listeners: INTERNAL for containers (kafka:29092) and EXTERNAL for the host (localhost:9092).
 
 name: pg-management
+
+x-kafka-env: &kafka-env
+  KAFKA_BOOTSTRAP_SERVERS: kafka:29092
 
 services:
   mongo:
@@ -43,7 +49,6 @@ services:
         mongosh --host mongo:27017 --quiet /scripts/init-schema.js
     restart: "no"
 
-  # Event broker (KRaft, single node, no ZooKeeper). Topics are declared by the services at startup.
   kafka:
     image: apache/kafka:3.9.1
     ports:
@@ -51,10 +56,11 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -67,7 +73,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # Rate limiting state for the API Gateway.
   redis:
     image: redis:7.2-alpine
     ports:
@@ -85,6 +90,347 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
+    restart: unless-stopped
+
+  eureka-server:
+    build:
+      context: ../backend
+      dockerfile: eureka-server/Dockerfile
+    ports:
+      - "8761:8761"
+    environment:
+      SERVER_PORT: 8761
+      EUREKA_USERNAME: ${EUREKA_USERNAME:-eureka}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:-eureka-dev-only}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ../backend
+      dockerfile: api-gateway/Dockerfile
+    ports:
+      - "8180:8080"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/liveness"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: ../backend
+      dockerfile: auth-service/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      AUTH_MONGO_URI: "mongodb://mongo:27017/auth_db?replicaSet=rs0&directConnection=true"
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PRIVATE_KEY_LOCATION: "file:/run/secrets/jwt/private.pem"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      BOOTSTRAP_ADMIN_EMAIL: "${BOOTSTRAP_ADMIN_EMAIL:-}"
+      BOOTSTRAP_ADMIN_PASSWORD: "${BOOTSTRAP_ADMIN_PASSWORD:-}"
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  resident-service:
+    build:
+      context: ../backend
+      dockerfile: resident-service/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      RESIDENT_MONGO_URI: "mongodb://mongo:27017/resident_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  room-service:
+    build:
+      context: ../backend
+      dockerfile: room-service/Dockerfile
+    ports:
+      - "8083:8083"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      ROOM_MONGO_URI: "mongodb://mongo:27017/room_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  attendance-service:
+    build:
+      context: ../backend
+      dockerfile: attendance-service/Dockerfile
+    ports:
+      - "8084:8084"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      ATTENDANCE_MONGO_URI: "mongodb://mongo:27017/attendance_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  payment-service:
+    build:
+      context: ../backend
+      dockerfile: payment-service/Dockerfile
+    ports:
+      - "8085:8085"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      PAYMENT_MONGO_URI: "mongodb://mongo:27017/payment_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  housekeeping-service:
+    build:
+      context: ../backend
+      dockerfile: housekeeping-service/Dockerfile
+    ports:
+      - "8086:8086"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      HOUSEKEEPING_MONGO_URI: "mongodb://mongo:27017/housekeeping_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8086/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  workorder-service:
+    build:
+      context: ../backend
+      dockerfile: workorder-service/Dockerfile
+    ports:
+      - "8087:8087"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      WORKORDER_MONGO_URI: "mongodb://mongo:27017/workorder_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8087/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  staff-service:
+    build:
+      context: ../backend
+      dockerfile: staff-service/Dockerfile
+    ports:
+      - "8088:8088"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      STAFF_MONGO_URI: "mongodb://mongo:27017/staff_db?replicaSet=rs0&directConnection=true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8088/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  notification-service:
+    build:
+      context: ../backend
+      dockerfile: notification-service/Dockerfile
+    ports:
+      - "8089:8089"
+    environment:
+      JWT_ISSUER: "${JWT_ISSUER:-pg-management-auth}"
+      JWT_PUBLIC_KEY_LOCATION: "file:/run/secrets/jwt/public.pem"
+      EUREKA_HOST: eureka-server
+      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
+      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-eureka-dev-only}"
+      NOTIFICATION_MONGO_URI: "mongodb://mongo:27017/notification_db?replicaSet=rs0&directConnection=true"
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+      NOTIFICATION_OPS_RECIPIENT: "${NOTIFICATION_OPS_RECIPIENT:-}"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mongo-init:
+        condition: service_completed_successfully
+      mailhog:
+        condition: service_started
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8089/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ../frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

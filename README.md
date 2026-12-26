@@ -17,6 +17,8 @@ Microservices-based PG and hostel management. Backend: Spring Boot 3 on Java 17.
 | 8 | Attendance Service and Payment Service (daily attendance, rent plans, prorated invoices, partial payments, receipts, overdue) | Done |
 | 9 | Housekeeping Service and Work Order Service (cleaning tasks, assignment, reports; maintenance complaints, lifecycle, history) | Done |
 | 10 | Staff Service and Notification Service (staff records, roles, assignment history; email for check-ins, rent, overdue, cleaning and work orders) | Done |
+| 11 | Angular 19 admin frontend: sign-in, guards, interceptor, responsive shell, lazy routes for all 10 sections, Work Orders live. Nine sections are placeholders | Partly done, 7 unit tests pass |
+| 14 | Dockerfiles for all 11 services, full Compose stack with health checks and dependency ordering (not yet built; see the Docker section) | Done, unverified |
 
 ## Layout
 
@@ -40,6 +42,39 @@ docs/
   architecture.md    services, databases, communication, reliability patterns
   adr/               architecture decision records
 ```
+
+## Run the full stack with Docker (Phase 14)
+
+1. Start Docker Desktop.
+2. Create the JWT key pair once. The files stay out of git (`infra/secrets/` is ignored):
+   ```
+   mkdir -p infra/secrets/jwt
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out infra/secrets/jwt/private.pem
+   openssl rsa -pubout -in infra/secrets/jwt/private.pem -out infra/secrets/jwt/public.pem
+   ```
+3. Optional: set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) to create the first admin.
+4. Build and start everything:
+   ```
+   docker compose -f infra/docker-compose.yml up -d --build
+   ```
+5. Check the services: Eureka at http://localhost:8761 (user `eureka`, password `eureka-dev-only` unless you set `EUREKA_PASSWORD`), the gateway at http://localhost:8080, and MailHog at http://localhost:8025.
+
+Each service has a Dockerfile in its own folder. The build context is `backend/`, and the image is built with Maven and run on a JRE 17 base as a non-root user. Each container has a health check, and the services start in order: MongoDB, the schema job, Kafka, Eureka, then the services.
+
+**Not yet verified.** Docker Desktop was not running when this was written, so no image has been built and the stack has not been started. `docker compose config` validates the file, but the base image tags (`maven:3.9.9-eclipse-temurin-17`, `eclipse-temurin:17-jre`, `mailhog/mailhog:v1.0.1`) have not been pulled.
+
+## Angular admin frontend (Phase 11)
+
+Location: `frontend/`. Angular 19 (standalone components, Angular Material 19), run with `npm start` from that folder. The app talks to the gateway at `http://localhost:8080` (set in `src/environments/environment.ts`).
+
+- **Sign-in** with Reactive Forms. Tokens are kept in localStorage for now. An httpOnly cookie is the safer choice and is planned.
+- **Interceptor:** adds the bearer token to gateway calls. On a 401 it refreshes the token once and retries. If the refresh fails, the user is sent to sign-in.
+- **Guards:** `authGuard` requires sign-in. `roleGuard` checks the section's roles. The server enforces the same rules.
+- **Navigation:** the shell shows only the sections the user's roles allow. It collapses to a drawer on narrow screens.
+- **Sections:** all ten are routed and lazy-loaded. Work Orders lists live data from the API. The other nine show placeholder pages.
+- **Tests:** 7 unit tests for token parsing, role-based navigation, and the root component. All pass in headless Chrome.
+
+**Not yet built:** the other nine section pages, the Angular interceptor and guard specs, and the Material theme beyond the default. The initial bundle is about 520 kB, against a 600 kB warning budget, mostly from Material.
 
 ## Build and test the backend
 
